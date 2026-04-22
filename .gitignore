@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+venv/
+*.gguf
+*.bin
+chroma_db/
+clipboard_history.db
+*.egg-info/
+dist/
+.DS_Store
