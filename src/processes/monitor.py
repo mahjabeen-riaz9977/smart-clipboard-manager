@@ -1,14 +1,17 @@
 """
-WEEK 2 - Smart Clipboard Manager
----------------------------------
-What's new this week:
-- This script now classifies every clipboard entry by type (URL, email, phone, code, text)
-- Generates semantic embeddings using sentence-transformers
-- Stores embeddings in ChromaDB for semantic search later
-- Summaries generated for long entries (>500 chars)
+WEEK 3+ FINAL - Smart Clipboard Manager
+----------------------------------------
+Final feature set:
+- P1 Monitor, P2 Classifier, P3 API+UI server (3 processes)
+- HTTPS with auto-generated self-signed certificate
+- Cryptographically random API key (regenerated on first run)
+- Rate limiting on failed auth attempts (brute-force protection)
+- mDNS broadcast: server reachable at https://scm.local:5000
+- Web UI quit button (with confirmation)
+- Mobile-friendly dark themed search UI
 
-Run it: python src/processes/monitor.py
-Stop it: Right-click tray icon -> Quit  OR  Ctrl+C
+Run it:  python src/processes/monitor.py
+Stop it: Quit button in web UI, OR right-click tray -> Quit, OR Ctrl+C
 """
 
 import multiprocessing
@@ -18,6 +21,7 @@ import os
 import re
 import signal
 import sys
+import socket
 from datetime import datetime
 
 import pyperclip
@@ -25,10 +29,16 @@ import psutil
 from PIL import Image, ImageDraw
 import pystray
 
+# Shared shutdown event across processes
 stop_event = multiprocessing.Event()
 
-DB_PATH     = "clipboard_history.db"
-CHROMA_PATH = "data/chroma_db"
+DB_PATH       = "clipboard_history.db"
+CHROMA_PATH   = "data/chroma_db"
+SECRETS_PATH  = "data/secrets"
+API_KEY_FILE  = os.path.join(SECRETS_PATH, "api_key.txt")
+CERT_FILE     = os.path.join(SECRETS_PATH, "cert.pem")
+KEY_FILE      = os.path.join(SECRETS_PATH, "key.pem")
+SHUTDOWN_FLAG = os.path.join(SECRETS_PATH, "shutdown.flag")
 
 
 def init_db():
@@ -122,7 +132,7 @@ def get_active_window() -> str:
 
 def ai_classifier(queue: multiprocessing.Queue, stop_event: multiprocessing.Event):
     print(f"[P2] Classifier starting (PID: {os.getpid()})")
-    print("[P2] Loading embedding model... (first run downloads ~90MB, be patient)")
+    print("[P2] Loading embedding model...")
 
     from sentence_transformers import SentenceTransformer
     model = SentenceTransformer("all-MiniLM-L6-v2")
@@ -173,20 +183,60 @@ def ai_classifier(queue: multiprocessing.Queue, stop_event: multiprocessing.Even
         except Exception:
             continue
 
-    while not queue.empty():
-        try:
-            entry = queue.get_nowait()
-            category = classify(entry["content"])
-            conn.execute(
-                "INSERT INTO entries (content, source, timestamp, category) VALUES (?, ?, ?, ?)",
-                (entry["content"], entry["source"], entry["timestamp"], category)
-            )
-            conn.commit()
-        except Exception:
-            break
-
     conn.close()
     print("[P2] Classifier stopped cleanly.")
+
+
+def api_server_runner(stop_event: multiprocessing.Event):
+    """P3: Runs the Flask HTTPS REST API + Web UI server."""
+    print(f"[P3] API Server starting (PID: {os.getpid()})")
+    import sys as _sys, os as _os
+    _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+    from api_server import run_server
+    run_server()
+
+
+def mdns_broadcaster(stop_event: multiprocessing.Event):
+    """Advertises 'scm.local' on the network via mDNS so clients can find us by name."""
+    try:
+        from zeroconf import ServiceInfo, Zeroconf
+
+        local_ip = get_local_ip()
+        ip_bytes = socket.inet_aton(local_ip)
+
+        info = ServiceInfo(
+            "_https._tcp.local.",
+            "Smart Clipboard Manager._https._tcp.local.",
+            addresses=[ip_bytes],
+            port=5000,
+            properties={"path": "/"},
+            server="scm.local.",
+        )
+        zc = Zeroconf()
+        zc.register_service(info)
+        print(f"[mDNS] Broadcasting as 'scm.local' -> {local_ip}:5000")
+
+        # Wait until shutdown
+        while not stop_event.is_set():
+            time.sleep(1)
+
+        zc.unregister_service(info)
+        zc.close()
+        print("[mDNS] Stopped cleanly.")
+    except Exception as e:
+        print(f"[mDNS] Could not start: {e}")
+
+
+def get_local_ip() -> str:
+    """Best-effort attempt to find the LAN IP address."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return "127.0.0.1"
 
 
 def create_tray_icon():
@@ -220,9 +270,27 @@ def show_stats():
     print("\n--- Clipboard Stats ---")
     print(f"Total entries: {total}")
     for category, count in rows:
-        bar = "█" * count
+        bar = "#" * count
         print(f"  {category:<12} {count:>3}  {bar}")
     print("-----------------------\n")
+
+
+def show_url():
+    local_ip = get_local_ip()
+    api_key = "unknown"
+    try:
+        if os.path.exists(API_KEY_FILE):
+            with open(API_KEY_FILE) as f:
+                api_key = f.read().strip()
+    except Exception:
+        pass
+    print("\n--- Web UI Access ---")
+    print(f"Friendly:  https://scm.local:5000")
+    print(f"Local:     https://localhost:5000")
+    print(f"Phone:     https://{local_ip}:5000")
+    print(f"API Key:   {api_key}")
+    print("Note: browsers will warn about self-signed cert — click 'Advanced > Proceed'")
+    print("---------------------\n")
 
 
 def stop_all(icon, processes):
@@ -232,7 +300,8 @@ def stop_all(icon, processes):
     for p in processes:
         p.terminate()
         p.join(timeout=3)
-    icon.stop()
+    if icon:
+        icon.stop()
     print("[MAIN] All processes stopped. Goodbye.")
 
 
@@ -242,6 +311,7 @@ def run_tray(processes):
         create_tray_icon(),
         "Smart Clipboard Manager",
         menu=pystray.Menu(
+            pystray.MenuItem("Show URL & API Key",    lambda: show_url()),
             pystray.MenuItem("Show Recent (console)", lambda: show_recent()),
             pystray.MenuItem("Show Stats (console)",  lambda: show_stats()),
             pystray.MenuItem("Quit", lambda: stop_all(icon, processes))
@@ -261,12 +331,37 @@ def shutdown(processes):
     sys.exit(0)
 
 
+def watch_shutdown_flag(processes, icon_ref):
+    """Watches for the shutdown flag file written by the API /shutdown endpoint."""
+    import threading
+    def watcher():
+        while not stop_event.is_set():
+            if os.path.exists(SHUTDOWN_FLAG):
+                try:
+                    os.remove(SHUTDOWN_FLAG)
+                except Exception:
+                    pass
+                print("\n[MAIN] Shutdown requested from web UI.")
+                stop_all(icon_ref[0] if icon_ref else None, processes)
+                os._exit(0)
+            time.sleep(1)
+    t = threading.Thread(target=watcher, daemon=True)
+    t.start()
+
+
 if __name__ == "__main__":
     print("=" * 50)
-    print("  Smart Clipboard Manager — Week 2")
-    print("  Classifier + Embeddings active.")
-    print("  First run: model downloads ~90MB.")
+    print("  Smart Clipboard Manager")
+    print("  HTTPS + Auth + mDNS + Distributed UI")
     print("=" * 50)
+
+    os.makedirs(SECRETS_PATH, exist_ok=True)
+    # Clean up stale shutdown flag from previous run if any
+    if os.path.exists(SHUTDOWN_FLAG):
+        try:
+            os.remove(SHUTDOWN_FLAG)
+        except Exception:
+            pass
 
     init_db()
 
@@ -274,17 +369,42 @@ if __name__ == "__main__":
 
     p1 = multiprocessing.Process(target=clipboard_monitor, args=(clipboard_queue, stop_event), daemon=True)
     p2 = multiprocessing.Process(target=ai_classifier,     args=(clipboard_queue, stop_event), daemon=True)
+    p3 = multiprocessing.Process(target=api_server_runner, args=(stop_event,),                  daemon=True)
+    p4 = multiprocessing.Process(target=mdns_broadcaster,  args=(stop_event,),                  daemon=True)
 
     p1.start()
     p2.start()
+    p3.start()
+    p4.start()
 
-    print(f"[MAIN] P1 Monitor    started (PID: {p1.pid})")
-    print(f"[MAIN] P2 Classifier started (PID: {p2.pid})")
-    print("[MAIN] Right-click tray icon to quit\n")
+    processes = [p1, p2, p3, p4]
 
-    signal.signal(signal.SIGINT, lambda sig, frame: shutdown([p1, p2]))
+    print(f"[MAIN] P1 Monitor       started (PID: {p1.pid})")
+    print(f"[MAIN] P2 Classifier    started (PID: {p2.pid})")
+    print(f"[MAIN] P3 API Server    started (PID: {p3.pid})")
+    print(f"[MAIN] P4 mDNS          started (PID: {p4.pid})")
+    print("[MAIN] Right-click tray icon for URL & API Key\n")
+
+    signal.signal(signal.SIGINT, lambda sig, frame: shutdown(processes))
+
+    # Hold icon ref so the shutdown watcher can stop it too
+    icon_ref = [None]
+    watch_shutdown_flag(processes, icon_ref)
 
     try:
-        run_tray([p1, p2])
+        # Tray must run on the main thread
+        icon = pystray.Icon(
+            "SCM",
+            create_tray_icon(),
+            "Smart Clipboard Manager",
+            menu=pystray.Menu(
+                pystray.MenuItem("Show URL & API Key",    lambda: show_url()),
+                pystray.MenuItem("Show Recent (console)", lambda: show_recent()),
+                pystray.MenuItem("Show Stats (console)",  lambda: show_stats()),
+                pystray.MenuItem("Quit", lambda: stop_all(icon, processes))
+            )
+        )
+        icon_ref[0] = icon
+        icon.run()
     except Exception:
-        shutdown([p1, p2])
+        shutdown(processes)

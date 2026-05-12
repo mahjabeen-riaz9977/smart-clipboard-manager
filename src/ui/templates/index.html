@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Smart Clipboard Manager</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg-primary:   #0f172a;
+      --bg-secondary: #1e293b;
+      --bg-tertiary:  #334155;
+      --accent:       #6366f1;
+      --accent-hover: #818cf8;
+      --danger:       #dc2626;
+      --danger-hover: #ef4444;
+      --text-primary: #f1f5f9;
+      --text-muted:   #94a3b8;
+      --text-dim:     #64748b;
+      --border:       #334155;
+      --success:      #22c55e;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      padding: 20px 16px 100px;
+    }
+
+    .container { max-width: 720px; margin: 0 auto; }
+
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 0 24px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 24px;
+    }
+
+    .logo {
+      width: 40px; height: 40px;
+      background: var(--accent);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .logo::after {
+      content: "";
+      width: 16px; height: 16px;
+      background: white;
+      border-radius: 3px;
+    }
+
+    .header-text h1 {
+      font-size: 18px;
+      font-weight: 600;
+    }
+    .header-text p {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .search-bar {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+    .search-bar input {
+      flex: 1;
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+      color: var(--text-primary);
+      font-size: 15px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .search-bar input:focus { border-color: var(--accent); }
+
+    .btn {
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 18px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn:hover { background: var(--accent-hover); }
+    .btn-danger {
+      background: var(--danger);
+    }
+    .btn-danger:hover { background: var(--danger-hover); }
+    .btn-secondary {
+      background: var(--bg-secondary);
+      color: var(--text-primary);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: var(--bg-tertiary); }
+
+    .stats-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 24px;
+    }
+    .stat-pill {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .stat-pill strong { color: var(--text-primary); margin-left: 4px; }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab {
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      padding: 10px 16px;
+      font-size: 14px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+    }
+    .tab.active {
+      color: var(--text-primary);
+      border-bottom-color: var(--accent);
+    }
+    .tab:hover { color: var(--text-primary); }
+
+    .entries { display: flex; flex-direction: column; gap: 12px; }
+    .entry {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      transition: border-color 0.15s;
+    }
+    .entry:hover { border-color: var(--accent); }
+
+    .entry-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 8px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .badge-url      { background: #1e3a8a; color: #93c5fd; }
+    .badge-email    { background: #5b21b6; color: #c4b5fd; }
+    .badge-phone    { background: #064e3b; color: #6ee7b7; }
+    .badge-code     { background: #831843; color: #f9a8d4; }
+    .badge-number   { background: #78350f; color: #fcd34d; }
+    .badge-text     { background: var(--bg-tertiary); color: var(--text-muted); }
+    .badge-similarity { background: var(--accent); color: white; }
+
+    .meta-text {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-left: auto;
+    }
+
+    .entry-content {
+      color: var(--text-primary);
+      font-size: 14px;
+      line-height: 1.5;
+      word-break: break-word;
+      white-space: pre-wrap;
+      max-height: 80px;
+      overflow: hidden;
+      position: relative;
+      cursor: pointer;
+    }
+    .entry-content.expanded { max-height: none; }
+    .entry-content.code {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 13px;
+      background: var(--bg-primary);
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+
+    .entry-summary {
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: var(--bg-primary);
+      border-left: 3px solid var(--accent);
+      border-radius: 4px;
+      font-size: 13px;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .entry-actions {
+      margin-top: 10px;
+      display: flex;
+      gap: 8px;
+    }
+    .entry-actions button {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .entry-actions button:hover {
+      color: var(--text-primary);
+      border-color: var(--accent);
+    }
+
+    .empty {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(100px);
+      background: var(--success);
+      color: white;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      transition: transform 0.3s ease;
+      z-index: 100;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+    .toast.error { background: var(--danger); }
+
+    /* Footer with quit button */
+    .footer {
+      max-width: 720px;
+      margin: 40px auto 0;
+      padding: 16px;
+      border-top: 1px solid var(--border);
+      text-align: center;
+    }
+    .footer p {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-bottom: 10px;
+    }
+    .quit-btn {
+      background: transparent;
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .quit-btn:hover {
+      color: white;
+      background: var(--danger);
+      border-color: var(--danger);
+    }
+
+    /* Modal overlay */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.6);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      padding: 20px;
+    }
+    .modal-overlay.show { display: flex; }
+    .modal {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      max-width: 400px;
+      width: 100%;
+    }
+    .modal h3 {
+      font-size: 16px;
+      margin-bottom: 10px;
+    }
+    .modal p {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-bottom: 20px;
+      line-height: 1.5;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .shutdown-screen {
+      position: fixed;
+      inset: 0;
+      background: var(--bg-primary);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      z-index: 300;
+      padding: 20px;
+      text-align: center;
+    }
+    .shutdown-screen.show { display: flex; }
+    .shutdown-screen h2 {
+      font-size: 24px;
+      margin-bottom: 10px;
+    }
+    .shutdown-screen p {
+      color: var(--text-muted);
+      font-size: 14px;
+    }
+
+    @media (max-width: 480px) {
+      header { flex-direction: column; align-items: flex-start; }
+      .stat-pill { font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="logo"></div>
+      <div class="header-text">
+        <h1>Smart Clipboard Manager</h1>
+        <p>Searchable clipboard history</p>
+      </div>
+    </header>
+
+    <div class="search-bar">
+      <input type="text" id="search-input" placeholder="Search by meaning... e.g. 'that python function'">
+      <button class="btn" onclick="doSearch()">Search</button>
+    </div>
+
+    <div class="stats-row" id="stats-row">
+      <span class="stat-pill">Loading stats...</span>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('history', this)">History</button>
+      <button class="tab" onclick="switchTab('search', this)">Search Results</button>
+    </div>
+
+    <div class="entries" id="entries">
+      <div class="empty">Loading...</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <p>SCM Service is running</p>
+    <button class="quit-btn" onclick="openQuitModal()">Stop SCM Service</button>
+  </div>
+
+  <div class="toast" id="toast">Copied to clipboard</div>
+
+  <!-- Quit confirmation modal -->
+  <div class="modal-overlay" id="quit-modal">
+    <div class="modal">
+      <h3>Stop SCM Service?</h3>
+      <p>Are you sure? Quitting will stop the SCM service entirely. The clipboard monitor will stop capturing new entries, and this web UI will become unreachable until the service is restarted manually on the host machine.</p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" onclick="closeQuitModal()">Cancel</button>
+        <button class="btn btn-danger" onclick="confirmQuit()">Yes, stop service</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shutdown confirmation screen -->
+  <div class="shutdown-screen" id="shutdown-screen">
+    <h2>SCM Service stopped</h2>
+    <p>The clipboard monitor is no longer running.<br>Restart it from the terminal on the host machine to reconnect.</p>
+  </div>
+
+  <script>
+    const API_KEY = "{{ api_key }}";
+    let currentTab = "history";
+    let refreshInterval = null;
+
+    function authHeaders() {
+      return { "X-API-Key": API_KEY };
+    }
+
+    function showToast(msg, isError = false) {
+      const toast = document.getElementById("toast");
+      toast.textContent = msg;
+      toast.classList.toggle("error", isError);
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 2500);
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text || "";
+      return div.innerHTML;
+    }
+
+    function formatTime(iso) {
+      try {
+        const d = new Date(iso);
+        return d.toLocaleString();
+      } catch (e) {
+        return iso;
+      }
+    }
+
+    function entryHtml(entry, showSimilarity = false) {
+      const cat = entry.category || "text";
+      const isCode = cat === "code";
+      const sim = showSimilarity && entry.similarity != null
+        ? `<span class="badge badge-similarity">${Math.round(entry.similarity * 100)}% match</span>`
+        : "";
+      const summary = entry.summary
+        ? `<div class="entry-summary">${escapeHtml(entry.summary)}</div>`
+        : "";
+      return `
+        <div class="entry">
+          <div class="entry-meta">
+            <span class="badge badge-${cat}">${cat}</span>
+            ${sim}
+            <span class="meta-text">${escapeHtml(entry.source || "Unknown")} • ${formatTime(entry.timestamp)}</span>
+          </div>
+          <div class="entry-content ${isCode ? "code" : ""}" onclick="this.classList.toggle('expanded')">${escapeHtml(entry.content)}</div>
+          ${summary}
+          <div class="entry-actions">
+            <button onclick="recopy(${entry.id})">Re-copy</button>
+            <button onclick="copyToBrowser(${entry.id})">Copy here</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadHistory() {
+      const container = document.getElementById("entries");
+      if (!container.innerHTML.trim() || container.querySelector(".empty")) {
+        container.innerHTML = `<div class="empty">Loading history...</div>`;
+      }
+      try {
+        const res = await fetch("/history?limit=30", { headers: authHeaders() });
+        if (!res.ok) throw new Error("Auth failed (" + res.status + ")");
+        const data = await res.json();
+        if (!data.length) {
+          container.innerHTML = `<div class="empty">No clipboard entries yet. Copy something to get started.</div>`;
+          return;
+        }
+        container.innerHTML = data.map(e => entryHtml(e)).join("");
+      } catch (e) {
+        container.innerHTML = `<div class="empty">Error loading history: ${e.message}</div>`;
+      }
+    }
+
+    async function loadStats() {
+      try {
+        const res = await fetch("/stats", { headers: authHeaders() });
+        const data = await res.json();
+        const row = document.getElementById("stats-row");
+        const pills = [`<span class="stat-pill">Total <strong>${data.total}</strong></span>`];
+        for (const c of data.categories) {
+          pills.push(`<span class="stat-pill">${c.category} <strong>${c.count}</strong></span>`);
+        }
+        row.innerHTML = pills.join("");
+      } catch (e) {
+        document.getElementById("stats-row").innerHTML =
+          `<span class="stat-pill">Could not load stats</span>`;
+      }
+    }
+
+    async function doSearch() {
+      const q = document.getElementById("search-input").value.trim();
+      if (!q) return;
+
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".tab")[1].classList.add("active");
+      currentTab = "search";
+
+      const container = document.getElementById("entries");
+      container.innerHTML = `<div class="empty">Searching...</div>`;
+
+      try {
+        const res = await fetch("/search?q=" + encodeURIComponent(q), { headers: authHeaders() });
+        if (!res.ok) throw new Error("Auth failed (" + res.status + ")");
+        const data = await res.json();
+        if (!data.length) {
+          container.innerHTML = `<div class="empty">No matches for "${escapeHtml(q)}"</div>`;
+          return;
+        }
+        container.innerHTML = data.map(e => entryHtml(e, true)).join("");
+      } catch (e) {
+        container.innerHTML = `<div class="empty">Search error: ${e.message}</div>`;
+      }
+    }
+
+    async function recopy(id) {
+      try {
+        const res = await fetch(`/recopy/${id}`, {
+          method: "POST",
+          headers: authHeaders()
+        });
+        if (!res.ok) throw new Error("Auth failed");
+        showToast("Copied to host clipboard");
+      } catch (e) {
+        showToast("Error: " + e.message, true);
+      }
+    }
+
+    async function copyToBrowser(id) {
+      try {
+        const res = await fetch("/history?limit=100", { headers: authHeaders() });
+        const data = await res.json();
+        const entry = data.find(x => x.id == id);
+        if (entry && navigator.clipboard) {
+          await navigator.clipboard.writeText(entry.content);
+          showToast("Copied to this device");
+        }
+      } catch (e) {
+        showToast("Error: " + e.message, true);
+      }
+    }
+
+    function switchTab(tab, btn) {
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      btn.classList.add("active");
+      currentTab = tab;
+      if (tab === "history") {
+        loadHistory();
+      } else {
+        const q = document.getElementById("search-input").value.trim();
+        if (q) doSearch();
+        else document.getElementById("entries").innerHTML =
+          `<div class="empty">Type a search query above to find entries by meaning.</div>`;
+      }
+    }
+
+    function openQuitModal() {
+      document.getElementById("quit-modal").classList.add("show");
+    }
+
+    function closeQuitModal() {
+      document.getElementById("quit-modal").classList.remove("show");
+    }
+
+    async function confirmQuit() {
+      closeQuitModal();
+      try {
+        const res = await fetch("/shutdown", {
+          method: "POST",
+          headers: authHeaders()
+        });
+        if (!res.ok) throw new Error("Shutdown failed (" + res.status + ")");
+        // Stop the auto-refresh
+        if (refreshInterval) clearInterval(refreshInterval);
+        document.getElementById("shutdown-screen").classList.add("show");
+      } catch (e) {
+        showToast("Could not stop service: " + e.message, true);
+      }
+    }
+
+    document.getElementById("search-input").addEventListener("keypress", e => {
+      if (e.key === "Enter") doSearch();
+    });
+
+    // Close modal on overlay click
+    document.getElementById("quit-modal").addEventListener("click", e => {
+      if (e.target.id === "quit-modal") closeQuitModal();
+    });
+
+    // Initial load
+    loadStats();
+    loadHistory();
+
+    // Auto-refresh history every 5 seconds when on history tab
+    refreshInterval = setInterval(() => {
+      if (currentTab === "history") {
+        loadStats();
+        loadHistory();
+      }
+    }, 5000);
+  </script>
+</body>
+</html>
